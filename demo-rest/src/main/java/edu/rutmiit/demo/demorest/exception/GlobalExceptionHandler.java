@@ -98,7 +98,8 @@ public class GlobalExceptionHandler {
                 exception.getMessage(),
                 request.getRequestURI(),
                 Instant.now(),
-                null
+                null,
+                exception.reason().name()
         ));
     }
 

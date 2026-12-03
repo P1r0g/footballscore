@@ -20,14 +20,14 @@ public class AuditClientService {
 
     private final OAuth2AuthorizedClientManager authorizedClientManager;
     private final RestClient restClient;
-    private final AuditRetry auditRetry;
+    private final AuditProtection auditProtection;
 
     public AuditClientService(
             OAuth2AuthorizedClientManager authorizedClientManager,
             RestClient.Builder builder,
             @Qualifier("auditRequestFactory") ClientHttpRequestFactory requestFactory,
             @Value("${audit.service.base-url}") String baseUrl,
-            AuditRetry auditRetry
+            AuditProtection auditProtection
     ) {
         this.authorizedClientManager = authorizedClientManager;
 
@@ -45,7 +45,7 @@ public class AuditClientService {
                     return execution.execute(request, body);
                 })
                 .build();
-        this.auditRetry = auditRetry;
+        this.auditProtection = auditProtection;
     }
 
     public String getAuditLog() {
@@ -68,7 +68,7 @@ public class AuditClientService {
 
         log.info("Calling audit-service GET /api/audit");
 
-        String response = auditRetry.execute(() -> restClient.get()
+        String response = auditProtection.execute(() -> restClient.get()
                 .uri("/api/audit")
                 .headers(headers -> headers.setBearerAuth(accessToken))
                 .retrieve()

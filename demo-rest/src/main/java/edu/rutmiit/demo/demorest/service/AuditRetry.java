@@ -8,7 +8,7 @@ import org.apache.hc.core5.http.NoHttpResponseException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
+import edu.rutmiit.demo.demorest.exception.AuditUpstreamException.Reason;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
@@ -94,7 +94,7 @@ public class AuditRetry {
                 throw budgetExceeded(failure);
             }
             var outcome = classify(failure);
-            throw new AuditUpstreamException(outcome.status, "Сервис аудита недоступен", failure);
+            throw new AuditUpstreamException(outcome.reason, "Сервис аудита недоступен", failure);
         }
     }
 
@@ -105,7 +105,7 @@ public class AuditRetry {
 
     private static AuditUpstreamException budgetExceeded(Throwable cause) {
         return new AuditUpstreamException(
-                HttpStatus.GATEWAY_TIMEOUT, "Исчерпан бюджет вызова сервиса аудита", cause);
+                Reason.BUDGET_EXHAUSTED, "Исчерпан бюджет вызова сервиса аудита", cause);
     }
 
     private static Failure classify(Throwable failure) {
@@ -117,7 +117,7 @@ public class AuditRetry {
                 return switch (response.getStatusCode().value()) {
                     case 504 -> Failure.TIMEOUT;
                     case 429, 502, 503 -> Failure.TEMPORARY;
-                    default -> Failure.OTHER;
+                    default -> response.getStatusCode().is5xxServerError() ? Failure.SERVER : Failure.OTHER;
                 };
             }
             if (cause instanceof SSLException || cause instanceof UnknownHostException
@@ -164,16 +164,17 @@ public class AuditRetry {
     }
 
     private enum Failure {
-        TIMEOUT(true, HttpStatus.GATEWAY_TIMEOUT),
-        TEMPORARY(true, HttpStatus.BAD_GATEWAY),
-        OTHER(false, HttpStatus.BAD_GATEWAY);
+        TIMEOUT(true, Reason.DEPENDENCY_TIMEOUT),
+        TEMPORARY(true, Reason.DEPENDENCY_UNAVAILABLE),
+        SERVER(false, Reason.DEPENDENCY_UNAVAILABLE),
+        OTHER(false, Reason.UPSTREAM_ERROR);
 
         private final boolean retryable;
-        private final HttpStatus status;
+        private final Reason reason;
 
-        Failure(boolean retryable, HttpStatus status) {
+        Failure(boolean retryable, Reason reason) {
             this.retryable = retryable;
-            this.status = status;
+            this.reason = reason;
         }
     }
 }
