@@ -39,8 +39,16 @@ public record ErrorResponse(
         Instant timestamp,
 
         @Schema(description = "Ошибки по отдельным полям (заполняется только для 400 Bad Request с ошибками валидации)")
-        List<FieldError> fieldErrors
+        List<FieldError> fieldErrors,
+
+        @Schema(description = "Код причины ошибки при чтении журнала аудита")
+        String reason
 ) {
+    public ErrorResponse(int status, String type, String title, String detail,
+                         String instance, Instant timestamp, List<FieldError> fieldErrors) {
+        this(status, type, title, detail, instance, timestamp, fieldErrors, null);
+    }
+
 
     /**
      * Ошибка валидации конкретного поля запроса.

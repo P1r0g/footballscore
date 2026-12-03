@@ -70,12 +70,12 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "title": "Audit latency p95",
+      "title": "Задержка успешных ответов — p95, 5 минут",
       "targets": [
         {
           "range": true,
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (job, uri, le) (rate(http_server_requests_seconds_bucket{job=~\"demo-rest|audit-service\",method=\"GET\",uri=\"/api/audit\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (job, uri, le) (rate(http_server_requests_seconds_bucket{job=~\"demo-rest|audit-service\",method=\"GET\",uri=\"/api/audit\",status=~\"2..\"}[5m])))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -103,7 +103,8 @@
         "h": 9,
         "w": 8,
         "x": 8
-      }
+      },
+      "description": "Только HTTP 2xx для GET /api/audit. Быстрые ответы 5xx исключены из расчёта задержки."
     },
     {
       "id": 3,
@@ -348,7 +349,7 @@
         }
       },
       "id": 7,
-      "description": "Percentage of eligible requests completed with HTTP 2xx within 500 ms. Operational window: 5 minutes.",
+      "description": "Доля ответов 2xx не дольше 500 мс среди ответов 2xx и 5xx. При отсутствии запросов показатель не определён.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -373,7 +374,7 @@
         "x": 0
       },
       "type": "stat",
-      "title": "Audit SLI - last 5 minutes"
+      "title": "SLI: 2xx ≤ 500 мс — последние 5 минут"
     },
     {
       "targets": [
@@ -410,7 +411,7 @@
         }
       },
       "id": 8,
-      "description": "SLO: at least 99.5% of eligible requests return HTTP 2xx within 500 ms over 7 days. Uses available history until 7 days have accumulated.",
+      "description": "Использует доступную историю в пределах 7 суток. До накопления полного окна не подтверждает выполнение SLO за полные 7 суток. Хороший ответ: 2xx не дольше 500 мс.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -435,14 +436,14 @@
         "x": 8
       },
       "type": "stat",
-      "title": "Audit SLI - 7 days - target 99.5%"
+      "title": "SLI: окно 7 суток — цель 99,5%"
     },
     {
       "targets": [
         {
           "instant": true,
           "editorMode": "code",
-          "expr": "100 * footballscore:audit_error_budget_remaining:ratio7d",
+          "expr": "(1 - footballscore:audit_sli:ratio7d) / 0.005",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -454,21 +455,21 @@
       "fieldConfig": {
         "overrides": [],
         "defaults": {
-          "unit": "percent",
+          "unit": "short",
           "decimals": 2,
           "thresholds": {
             "steps": [
               {
-                "color": "red",
-                "value": null
+                "value": null,
+                "color": "green"
               },
               {
-                "color": "orange",
-                "value": 0
+                "value": 0.5,
+                "color": "orange"
               },
               {
-                "color": "green",
-                "value": 25
+                "value": 1,
+                "color": "red"
               }
             ],
             "mode": "absolute"
@@ -476,7 +477,7 @@
         }
       },
       "id": 9,
-      "description": "Allowed bad requests: 0.5%. 100% means unused budget; 0% means exhausted; negative means exceeded. Uses available history.",
+      "description": "Доля плохих запросов / 0,005. Значение 1 означает полное расходование бюджета, больше 1 — превышение. Используется доступная история.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -501,10 +502,10 @@
         "x": 16
       },
       "type": "stat",
-      "title": "Error budget remaining - 7 days"
+      "title": "Расход бюджета ошибок — в разах, окно 7 суток"
     }
   ],
-  "version": 2,
+  "version": 3,
   "schemaVersion": 39,
   "description": "Audit scenario: gateway-service -> demo-rest -> audit-service",
   "tags": [
