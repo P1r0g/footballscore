@@ -1,6 +1,7 @@
 package edu.rutmiit.demo.events;
 
 import edu.rutmiit.demo.footballscoreapicontract.dto.MatchStatus;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 /**
  * Семейство событий, связанных с матчами.
@@ -10,6 +11,7 @@ public sealed interface MatchEvent {
     /**
      * Матч создан.
      */
+    @JsonIgnoreProperties(ignoreUnknown = true)
     record Created(
             Long matchId,
             Long homeTeamId,

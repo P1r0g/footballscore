@@ -2,6 +2,13 @@ spring:
   application:
     name: audit-service
 
+  datasource:
+    url: jdbc:postgresql://localhost:${AUDIT_DB_PORT:15433}/footballscore_audit
+    username: football_audit
+    password: football_audit
+  flyway:
+    enabled: true
+
   security:
     oauth2:
       resourceserver:
@@ -24,12 +31,14 @@ spring:
     listener:
       simple:
         observation-enabled: true
-        # Retry: при ошибке обработки повторить 3 раза с интервалом 2 секунды.
+        acknowledge-mode: auto
+        default-requeue-rejected: false
+        # Одна попытка и два повтора (250 и 500 мс).
         # После исчерпания попыток сообщение уходит в DLQ (настроено в RabbitMQConfig).
         retry:
           enabled: true
-          initial-interval: 2000
-          max-attempts: 3
+          initial-interval: 250ms
+          max-retries: 2
           multiplier: 2.0
 
     template:

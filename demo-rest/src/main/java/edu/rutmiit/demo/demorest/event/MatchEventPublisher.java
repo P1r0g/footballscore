@@ -9,20 +9,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Публикация доменных событий книг в RabbitMQ.
- *
- * Паттерн: BookService вызывает publish-метод ПОСЛЕ успешного завершения
- * бизнес-операции. Если RabbitMQ недоступен — событие логируется как ошибка,
- * но основная операция (создание/удаление книги) НЕ откатывается.
- *
- * Это паттерн «fire-and-forget» — допустимая потеря события лучше,
- * чем отказ бизнес-операции из-за недоступности брокера.
- *
- * В промышленных системах для гарантированной доставки используют:
- * - Transactional Outbox (запись события в БД в одной транзакции с данными),
- * - Change Data Capture (Debezium/Kafka Connect).
+ * Создание матча сохраняет событие в Outbox в бизнес-транзакции.
+ * Остальные события отправляются через существующий RabbitTemplate.
  */
 @Component
 public class MatchEventPublisher {
@@ -34,10 +27,16 @@ public class MatchEventPublisher {
 
     private final RabbitTemplate rabbitTemplate;
 
-    public MatchEventPublisher(RabbitTemplate rabbitTemplate) {
+    private final OutboxStore outbox;
+    private final JsonMapper jsonMapper;
+
+    public MatchEventPublisher(RabbitTemplate rabbitTemplate, OutboxStore outbox, JsonMapper jsonMapper) {
         this.rabbitTemplate = rabbitTemplate;
+        this.outbox = outbox;
+        this.jsonMapper = jsonMapper;
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
     public void publishCreated(MatchResponse match) {
         var event = new MatchEvent.Created(
                 match.getId(),
@@ -47,7 +46,9 @@ public class MatchEventPublisher {
                 match.getAwayTeam().getName(),
                 match.getStatus()
         );
-        send(RoutingKeys.MATCH_CREATED, event);
+        var envelope = EventEnvelope.wrap(event, SOURCE, RoutingKeys.MATCH_CREATED);
+        outbox.append(envelope.metadata(), RoutingKeys.MATCH_CREATED,
+                jsonMapper.writeValueAsString(envelope));
     }
 
     public void publishStatusChanged(Long matchId, MatchStatus oldStatus, MatchStatus newStatus) {
