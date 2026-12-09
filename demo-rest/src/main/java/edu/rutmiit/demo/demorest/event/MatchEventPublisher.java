@@ -47,7 +47,8 @@ public class MatchEventPublisher {
                 match.getStatus()
         );
         var envelope = EventEnvelope.wrap(event, SOURCE, RoutingKeys.MATCH_CREATED);
-        outbox.append(envelope.metadata(), RoutingKeys.MATCH_CREATED,
+        outbox.append(match.getId(), envelope.metadata(),
+                RoutingKeys.MATCH_CREATED,
                 jsonMapper.writeValueAsString(envelope));
     }
 

@@ -37,7 +37,10 @@ function Get-FootballRabbitHeaders {
     return @{Authorization='Basic '+[Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes('guest:guest'))}
 }
 function Send-FootballEvent {
-    param([Parameter(Mandatory)][string]$Payload)
+    param([Parameter(Mandatory)][object]$Payload)
+    if ($Payload -isnot [string]) {
+        $Payload = ConvertTo-Json -InputObject $Payload -Depth 20 -Compress
+    }
     $body = @{properties=@{content_type='application/json';delivery_mode=2};routing_key='match.created';
         payload=$Payload;payload_encoding='string'} | ConvertTo-Json -Depth 8
     $result = Invoke-RestMethod -Method Post -Headers (Get-FootballRabbitHeaders) -ContentType 'application/json' `

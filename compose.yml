@@ -137,13 +137,14 @@ services:
     ports:
       - "127.0.0.1:${AUDIT_DB_PORT:-15433}:5432"
     volumes:
-      - footballscore_audit_pg_data:/var/lib/postgresql/data
+      - footballscore_pr10_audit_pg_data:/var/lib/postgresql/data
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U football_audit -d footballscore_audit" ]
       interval: 5s
       timeout: 5s
       retries: 10
 volumes:
+  footballscore_pr10_audit_pg_data:
   footballscore_audit_pg_data:
   footballscore_alertmanager_data:
   footballscore_loki_data:

@@ -20,14 +20,25 @@ public class OutboxStore {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void append(EventMetadata metadata, String routingKey, String payload) {
+    public void append(Long matchId,
+                       EventMetadata metadata,
+                       String routingKey,
+                       String payload) {
         var occurredAt = metadata.timestamp().atOffset(ZoneOffset.UTC);
+
         jdbc.update("""
-                INSERT INTO outbox_events
-                    (id, event_type, routing_key, payload, occurred_at, next_attempt_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, UUID.fromString(metadata.eventId()), metadata.eventType(), routingKey,
-                payload, occurredAt, occurredAt);
+            INSERT INTO outbox_events
+                (id, match_id, event_type, routing_key,
+                 payload, occurred_at, next_attempt_at)
+            VALUES (?, ?, ?, ?, CAST(? AS jsonb), ?, ?)
+            """,
+                UUID.fromString(metadata.eventId()),
+                matchId,
+                metadata.eventType(),
+                routingKey,
+                payload,
+                occurredAt,
+                occurredAt);
     }
 
     public List<UUID> due() {
