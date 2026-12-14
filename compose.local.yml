@@ -1,0 +1,51 @@
+services:
+  keycloak:
+    ports: !override
+      - "127.0.0.1:8085:8080"
+    environment:
+      KC_HOSTNAME: http://localhost:8085
+      GATEWAY_PORT: "8088"
+  prometheus:
+    ports: !override
+      - "127.0.0.1:19090:9090"
+    image: ${COMPOSE_PROJECT_NAME}/infra-prometheus-local:local
+    build:
+      target: prometheus-local
+  toxiproxy:
+    ports: !override
+      - "127.0.0.1:18474:8474"
+      - "127.0.0.1:18666:8666"
+    image: ${COMPOSE_PROJECT_NAME}/infra-toxiproxy-local:local
+    build:
+      target: toxiproxy-local
+  alloy:
+    volumes:
+      - ./runtime-logs:/var/log/footballscore:ro
+  alertmanager:
+    ports: !override
+      - "127.0.0.1:19093:9093"
+  loki:
+    ports: !override
+      - "127.0.0.1:3100:3100"
+  tempo:
+    ports: !override
+      - "127.0.0.1:3200:3200"
+  grafana:
+    ports: !override
+      - "127.0.0.1:3000:3000"
+  otel-collector:
+    ports: !override
+      - "127.0.0.1:4318:4318"
+  rabbitmq:
+    ports: !override
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+  redis:
+    ports: !override
+      - "127.0.0.1:6379:6379"
+  postgres:
+    ports: !override
+      - "127.0.0.1:5432:5432"
+  audit-postgres:
+    ports: !override
+      - "127.0.0.1:15433:5432"

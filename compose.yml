@@ -1,160 +1,389 @@
+name: ${FOOTBALLSCORE_PROJECT:-footballscore-exam}
+
+x-java: &java
+  restart: unless-stopped
+  mem_limit: 512m
+
+x-rabbit: &rabbit
+  SPRING_RABBITMQ_HOST: rabbitmq
+  SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-football}
+  SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}
+
+x-oidc: &oidc
+  KEYCLOAK_ISSUER: http://localhost:${KEYCLOAK_PORT:-28085}/realms/footballscore
+  KEYCLOAK_INTERNAL_REALM: http://keycloak:8080/realms/footballscore
+
+x-observability: &observability
+  MANAGEMENT_SERVER_ADDRESS: 0.0.0.0
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://otel-collector:4318/v1/traces
+  LOG_DIR: /app/logs
+
 services:
-  toxiproxy:
-    image: ghcr.io/shopify/toxiproxy:2.13.0
-    command: [ "-host=0.0.0.0", "-config=/etc/toxiproxy/proxies.json" ]
+  demo-rest:
+    <<: *java
+    image: ${COMPOSE_PROJECT_NAME}/demo-rest:local
+    build:
+      context: .
+      args:
+        MODULE: demo-rest
     ports:
-      - "127.0.0.1:18474:8474"
-      - "127.0.0.1:18666:8666"
+      - "127.0.0.1:${REST_PORT:-28080}:8080"
+    environment:
+      <<: [*rabbit, *oidc, *observability]
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/footballscore
+      SPRING_DATASOURCE_USERNAME: football
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      AUDIT_CLIENT_SECRET: ${AUDIT_CLIENT_SECRET:?set AUDIT_CLIENT_SECRET}
+      AUDIT_SERVICE_URL: http://toxiproxy:8666
     volumes:
-      - ./infra/toxiproxy/proxies.json:/etc/toxiproxy/proxies.json:ro
+      - app_logs:/app/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      toxiproxy:
+        condition: service_started
+    healthcheck:
+      test: ["CMD","curl","-fsS","http://127.0.0.1:19080/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 35
+
+  audit-service:
+    <<: *java
+    image: ${COMPOSE_PROJECT_NAME}/audit-service:local
+    build:
+      context: .
+      args:
+        MODULE: audit-service
+    ports:
+      - "127.0.0.1:${AUDIT_PORT:-28081}:8081"
+    environment:
+      <<: [*rabbit, *oidc, *observability]
+      SPRING_DATASOURCE_URL: jdbc:postgresql://audit-postgres:5432/footballscore_audit
+      SPRING_DATASOURCE_USERNAME: football_audit
+      SPRING_DATASOURCE_PASSWORD: ${AUDIT_DB_PASSWORD:?set AUDIT_DB_PASSWORD}
+    volumes:
+      - app_logs:/app/logs
+    depends_on:
+      audit-postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD","curl","-fsS","http://127.0.0.1:19081/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 35
+
+  gateway-service:
+    <<: *java
+    image: ${COMPOSE_PROJECT_NAME}/gateway-service:local
+    build:
+      context: .
+      args:
+        MODULE: gateway-service
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-28088}:8088"
+    environment:
+      <<: [*oidc, *observability]
+      SPRING_PROFILES_ACTIVE: docker
+      BFF_CLIENT_SECRET: ${BFF_CLIENT_SECRET:?set BFF_CLIENT_SECRET}
+      REDIS_HOST: redis
+      FOOTBALLSCORE_API_URL: http://demo-rest:8080
+    volumes:
+      - app_logs:/app/logs
+    depends_on:
+      demo-rest:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD","curl","-fsS","http://127.0.0.1:19088/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 35
+
+  grpc-analytics-server:
+    <<: *java
+    image: ${COMPOSE_PROJECT_NAME}/grpc-analytics-server:local
+    build:
+      context: .
+      args:
+        MODULE: grpc-analytics-server
+    ports:
+      - "127.0.0.1:${ANALYTICS_PORT:-28083}:8083"
+    healthcheck:
+      test: ["CMD","curl","-fsS","http://127.0.0.1:8083/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 35
+
+  grpc-enrichment-client:
+    <<: *java
+    image: ${COMPOSE_PROJECT_NAME}/grpc-enrichment-client:local
+    build:
+      context: .
+      args:
+        MODULE: grpc-enrichment-client
+    ports:
+      - "127.0.0.1:${ENRICHMENT_PORT:-28082}:8082"
+    environment:
+      <<: *rabbit
+      GRPC_CLIENT_ANALYTICS_SERVER_HOST: grpc-analytics-server
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      grpc-analytics-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD","curl","-fsS","http://127.0.0.1:8082/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 35
+
+  notification-service:
+    <<: *java
+    image: ${COMPOSE_PROJECT_NAME}/notification-service:local
+    build:
+      context: .
+      args:
+        MODULE: notification-service
+    ports:
+      - "127.0.0.1:${NOTIFICATION_PORT:-28084}:8084"
+    environment: *rabbit
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD","curl","-fsS","http://127.0.0.1:8084/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 35
+
+  toxiproxy:
+    image: ${COMPOSE_PROJECT_NAME}/infra-toxiproxy:local
+    build:
+      context: ./infra
+      target: toxiproxy
+    restart: unless-stopped
+    command: ["-host=0.0.0.0", "-config=/etc/toxiproxy/proxies.json"]
+    ports:
+      - "127.0.0.1:${TOXIPROXY_API_PORT:-28474}:8474"
+      - "127.0.0.1:${TOXIPROXY_AUDIT_PORT:-28666}:8666"
+
   alertmanager:
-    image: prom/alertmanager:v0.28.1
+    image: ${COMPOSE_PROJECT_NAME}/infra-alertmanager:local
+    build:
+      context: ./infra
+      target: alertmanager
+    restart: unless-stopped
     command:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager
       - --cluster.listen-address=
     ports:
-      - "127.0.0.1:19093:9093"
+      - "127.0.0.1:${ALERTMANAGER_PORT:-29093}:9093"
     volumes:
-      - ./infra/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
-      - footballscore_alertmanager_data:/alertmanager
+      - alertmanager_data:/alertmanager
+
   loki:
-    image: grafana/loki:3.5.3
-    command: [ "-config.file=/etc/loki/config.yaml" ]
+    image: ${COMPOSE_PROJECT_NAME}/infra-loki:local
+    build:
+      context: ./infra
+      target: loki
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/config.yaml"]
     ports:
-      - "127.0.0.1:3100:3100"
+      - "127.0.0.1:${LOKI_PORT:-23100}:3100"
     volumes:
-      - ./infra/loki/loki.yaml:/etc/loki/config.yaml:ro
-      - footballscore_loki_data:/loki
+      - loki_data:/loki
+
   alloy:
-    image: grafana/alloy:v1.10.2
-    command:
-      - run
-      - --storage.path=/var/lib/alloy
-      - /etc/alloy/config.alloy
+    image: ${COMPOSE_PROJECT_NAME}/infra-alloy:local
+    build:
+      context: ./infra
+      target: alloy
+    restart: unless-stopped
+    command: ["run", "--storage.path=/var/lib/alloy", "/etc/alloy/config.alloy"]
     volumes:
-      - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro
-      - ./runtime-logs:/var/log/footballscore:ro
-      - footballscore_alloy_data:/var/lib/alloy
+      - type: volume
+        source: app_logs
+        target: /var/log/footballscore
+        read_only: true
+        volume:
+          nocopy: true
+      - alloy_data:/var/lib/alloy
     depends_on:
-      - loki
+      loki:
+        condition: service_started
+
   prometheus:
-    image: prom/prometheus:v3.5.0
+    image: ${COMPOSE_PROJECT_NAME}/infra-prometheus:local
+    build:
+      context: ./infra
+      target: prometheus
+    restart: unless-stopped
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --enable-feature=exemplar-storage
     ports:
-      - "127.0.0.1:19090:9090"
+      - "127.0.0.1:${PROMETHEUS_PORT:-29090}:9090"
     volumes:
-      - ./infra/prometheus:/etc/prometheus:ro
-      - footballscore_prometheus_data:/prometheus
+      - prometheus_data:/prometheus
+
   rabbitmq:
     image: rabbitmq:4-management
-    hostname: dca6e525b74d
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-football}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}
     ports:
-      - "127.0.0.1:5672:5672"
-      - "127.0.0.1:15672:15672"
+      - "127.0.0.1:${RABBITMQ_UI_PORT:-25672}:15672"
     volumes:
-      - footballscore_rabbitmq_data:/var/lib/rabbitmq
+      - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
-      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
-      interval: 10s
+      test: ["CMD","rabbitmq-diagnostics","-q","check_running"]
+      interval: 5s
       timeout: 5s
-      retries: 10
-      start_period: 20s
+      retries: 20
+
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.132.0
-    command: [ "--config=/etc/otelcol/config.yaml" ]
-    volumes:
-      - ./infra/otel/otel-collector.yaml:/etc/otelcol/config.yaml:ro
-    ports:
-      - "127.0.0.1:4318:4318"
+    image: ${COMPOSE_PROJECT_NAME}/infra-otel-collector:local
+    build:
+      context: ./infra
+      target: otel-collector
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol/config.yaml"]
     depends_on:
-      - tempo
+      tempo:
+        condition: service_started
+
   tempo:
-    image: grafana/tempo:2.8.2
-    command: [ "-config.file=/etc/tempo.yaml" ]
-    volumes:
-      - ./infra/tempo/tempo.yaml:/etc/tempo.yaml:ro
-      - footballscore_tempo_data:/var/tempo
+    image: ${COMPOSE_PROJECT_NAME}/infra-tempo:local
+    build:
+      context: ./infra
+      target: tempo
+    restart: unless-stopped
+    command: ["-config.file=/etc/tempo.yaml"]
     ports:
-      - "127.0.0.1:3200:3200"
+      - "127.0.0.1:${TEMPO_PORT:-23200}:3200"
+    volumes:
+      - tempo_data:/var/tempo
+
   grafana:
-    image: grafana/grafana:12.1.0
+    image: ${COMPOSE_PROJECT_NAME}/infra-grafana:local
+    build:
+      context: ./infra
+      target: grafana
+    restart: unless-stopped
     environment:
       GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin-dev-only
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD}
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${GRAFANA_PORT:-23000}:3000"
     volumes:
-      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
-      - footballscore_grafana_data:/var/lib/grafana
+      - grafana_data:/var/lib/grafana
     depends_on:
-      - tempo
+      prometheus:
+        condition: service_started
+      loki:
+        condition: service_started
+      tempo:
+        condition: service_started
+    healthcheck:
+      test: ["CMD","curl","-fsS","http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
   keycloak:
-    image: quay.io/keycloak/keycloak:26.3.2
-    command: [ "start-dev" ]
+    image: ${COMPOSE_PROJECT_NAME}/infra-keycloak:local
+    build:
+      context: ./infra
+      target: keycloak
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
-      KC_HOSTNAME: http://localhost:8085
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD}
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-28085}
+      JAVA_OPTS_KC_HEAP: "-Xms128m -Xmx512m"
+      GATEWAY_PORT: ${GATEWAY_PORT:-28088}
+      AUDIT_CLIENT_SECRET: ${AUDIT_CLIENT_SECRET:?set AUDIT_CLIENT_SECRET}
+      BFF_CLIENT_SECRET: ${BFF_CLIENT_SECRET:?set BFF_CLIENT_SECRET}
+      DEMO_EDITOR_PASSWORD: ${DEMO_EDITOR_PASSWORD:?set DEMO_EDITOR_PASSWORD}
+      DEMO_READER_PASSWORD: ${DEMO_READER_PASSWORD:?set DEMO_READER_PASSWORD}
     ports:
-      - "127.0.0.1:8085:8080"
+      - "127.0.0.1:${KEYCLOAK_PORT:-28085}:8080"
     volumes:
-      - footballscore_keycloak_data:/opt/keycloak/data
+      - keycloak_data:/opt/keycloak/data/h2
+    healthcheck:
+      test: ["CMD","bash","-ec","exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /realms/footballscore/.well-known/openid-configuration HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3; read -r status <&3; [[ \"$$status\" == *' 200 '* ]]"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
   redis:
     image: redis:8.2-alpine
-    ports:
-      - "127.0.0.1:6379:6379"
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
     volumes:
-      - footballscore_redis_data:/data
+      - redis_data:/data
     healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
+      test: ["CMD","redis-cli","ping"]
       interval: 5s
-      timeout: 3s
+      timeout: 5s
       retries: 20
+
   postgres:
     image: postgres:17-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: footballscore
       POSTGRES_USER: football
-      POSTGRES_PASSWORD: football
-    ports:
-      - "127.0.0.1:5432:5432"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
     volumes:
-      - footballscore_pg_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U football -d footballscore" ]
+      test: ["CMD","pg_isready","-h","127.0.0.1","-U","football","-d","footballscore"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
+
   audit-postgres:
     image: postgres:17-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: footballscore_audit
       POSTGRES_USER: football_audit
-      POSTGRES_PASSWORD: football_audit
-    ports:
-      - "127.0.0.1:${AUDIT_DB_PORT:-15433}:5432"
+      POSTGRES_PASSWORD: ${AUDIT_DB_PASSWORD:?set AUDIT_DB_PASSWORD}
     volumes:
-      - footballscore_pr10_audit_pg_data:/var/lib/postgresql/data
+      - audit_postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U football_audit -d footballscore_audit" ]
+      test: ["CMD","pg_isready","-h","127.0.0.1","-U","football_audit","-d","footballscore_audit"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
+
 volumes:
-  footballscore_pr10_audit_pg_data:
-  footballscore_audit_pg_data:
-  footballscore_alertmanager_data:
-  footballscore_loki_data:
-  footballscore_alloy_data:
-  footballscore_prometheus_data:
-  footballscore_pg_data:
-  footballscore_keycloak_data:
-  footballscore_redis_data:
-  footballscore_tempo_data:
-  footballscore_grafana_data:
-  footballscore_rabbitmq_data:
-    external: true
-    name: 644a59259bb1ffb7c0961e717dad45a79256dae6c4d9f36e50629c16e7713b66
+  alertmanager_data:
+  loki_data:
+  alloy_data:
+  prometheus_data:
+  postgres_data:
+  audit_postgres_data:
+  keycloak_data:
+  redis_data:
+  tempo_data:
+  grafana_data:
+  rabbitmq_data:
+  app_logs:

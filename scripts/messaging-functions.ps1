@@ -34,7 +34,10 @@ function Wait-FootballDelivery {
     throw 'Публикация и аудит не завершились за 90 секунд.'
 }
 function Get-FootballRabbitHeaders {
-    return @{Authorization='Basic '+[Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes('guest:guest'))}
+    $userName = $env:RABBITMQ_USER ?? 'guest'
+    $password = $env:RABBITMQ_PASSWORD ?? 'guest'
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${userName}:$password"))
+    return @{Authorization = "Basic $encoded"}
 }
 function Send-FootballEvent {
     param([Parameter(Mandatory)][object]$Payload)

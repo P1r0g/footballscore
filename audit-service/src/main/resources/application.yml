@@ -13,8 +13,8 @@ spring:
     oauth2:
       resourceserver:
         jwt:
-          issuer-uri: http://localhost:8085/realms/footballscore
-          jwk-set-uri: http://127.0.0.1:8085/realms/footballscore/protocol/openid-connect/certs
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8085/realms/footballscore}
+          jwk-set-uri: ${KEYCLOAK_INTERNAL_REALM:http://127.0.0.1:8085/realms/footballscore}/protocol/openid-connect/certs
           audiences:
             - audit-service
 
