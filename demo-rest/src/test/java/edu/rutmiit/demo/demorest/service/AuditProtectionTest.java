@@ -34,8 +34,35 @@ class AuditProtectionTest {
         assertEquals(reason, assertThrows(AuditUpstreamException.class, operation::get).reason());
     }
 
+    private String awaitFirstProbe(AuditProtection protection) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        long pollInterval = TimeUnit.MILLISECONDS.toNanos(50);
+        AuditUpstreamException lastRejection;
+        do {
+            try {
+                return protection.execute(() -> "first");
+            } catch (AuditUpstreamException ex) {
+                if (ex.reason() != Reason.CIRCUIT_OPEN) {
+                    throw ex;
+                }
+                lastRejection = ex;
+            }
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) {
+                break;
+            }
+            try {
+                TimeUnit.NANOSECONDS.sleep(Math.min(pollInterval, remaining));
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return fail("Interrupted while waiting for the first circuit breaker probe", ex);
+            }
+        } while (System.nanoTime() - deadline < 0);
+        return fail("Circuit breaker did not permit the first probe within 3 seconds", lastRejection);
+    }
+
     @Test
-    void fiveLogicalFailuresOpenCircuitAndTwoSuccessfulProbesRecover() throws Exception {
+    void fiveLogicalFailuresOpenCircuitAndTwoSuccessfulProbesRecover() {
         var protection = protection(100, Duration.ofMillis(500));
         var attempts = new AtomicInteger();
         for (int i = 0; i < 5; i++) {
@@ -47,8 +74,7 @@ class AuditProtectionTest {
         assertEquals(10, attempts.get());
         assertEquals(1, state("open"));
         expect(Reason.CIRCUIT_OPEN, () -> protection.execute(() -> fail("HTTP called while OPEN")));
-        Thread.sleep(550);
-        assertEquals("first", protection.execute(() -> "first"));
+        assertEquals("first", awaitFirstProbe(protection));
         assertEquals(1, state("half_open"));
         assertEquals("second", protection.execute(() -> "second"));
         assertEquals(1, state("closed"));
