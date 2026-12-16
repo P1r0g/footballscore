@@ -20,6 +20,20 @@ pipeline {
             }
         }
 
+        stage('Stop Previous Deployment') {
+            steps {
+                sh '''
+                    running=$(docker compose --env-file "$FOOTBALLSCORE_ENV" -p "$FOOTBALLSCORE_PROJECT" ps --status running -q)
+
+                    if [ -n "$running" ]; then
+                        docker compose --env-file "$FOOTBALLSCORE_ENV" -p "$FOOTBALLSCORE_PROJECT" stop -t 30
+                    else
+                        echo "FootballScore is already stopped."
+                    fi
+                '''
+            }
+        }
+
         stage('Build') {
             steps {
                 sh 'mvn -B -ntp -Dmaven.repo.local="$MAVEN_CONFIG/repository" clean test-compile'
