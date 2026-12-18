@@ -1,6 +1,14 @@
 pipeline {
     agent any
 
+    parameters {
+        booleanParam(
+            name: 'LOW_MEMORY_MODE',
+            defaultValue: false,
+            description: 'Stop previous deployment before build to save RAM'
+        )
+    }
+
     options {
         skipDefaultCheckout()
         disableConcurrentBuilds()
@@ -21,6 +29,11 @@ pipeline {
         }
 
         stage('Stop Previous Deployment') {
+	    when {
+                expression {
+                    params.LOW_MEMORY_MODE == true
+                }
+            }
             steps {
                 sh '''
                     running=$(docker compose --env-file "$FOOTBALLSCORE_ENV" -p "$FOOTBALLSCORE_PROJECT" ps --status running -q)
