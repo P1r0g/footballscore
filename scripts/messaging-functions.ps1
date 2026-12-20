@@ -1,9 +1,16 @@
 #requires -Version 7.0
+function Invoke-FootballCompose {
+    if ($env:COMPOSE_FILE) {
+        & docker compose @args
+    } else {
+        & docker compose -f compose.yml @args
+    }
+}
 function Invoke-FootballSql {
     param([ValidateSet('footballscore','footballscore_audit')][string]$Database, [string]$Sql)
     $service = if ($Database -eq 'footballscore') { 'postgres' } else { 'audit-postgres' }
     $userName = if ($Database -eq 'footballscore') { 'football' } else { 'football_audit' }
-    $output = & docker compose exec -T $service psql -X -v ON_ERROR_STOP=1 -U $userName -d $Database -t -A -c $Sql
+    $output = & Invoke-FootballCompose exec -T $service psql -X -v ON_ERROR_STOP=1 -U $userName -d $Database -t -A -c $Sql
     if ($LASTEXITCODE -ne 0) { throw "Не выполнен SQL в $Database" }
     return ($output -join [Environment]::NewLine).Trim()
 }

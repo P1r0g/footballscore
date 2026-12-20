@@ -1,14 +1,15 @@
 #requires -Version 7.0
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/messaging-functions.ps1"
 $deadline = [datetime]::UtcNow.AddSeconds(120)
 do {
-    $null = docker compose exec -T postgres pg_isready -U football -d footballscore 2>$null
+    $null = Invoke-FootballCompose exec -T postgres pg_isready -U football -d footballscore 2>$null
     $db = $LASTEXITCODE -eq 0
-    $null = docker compose exec -T audit-postgres pg_isready -U football_audit -d footballscore_audit 2>$null
+    $null = Invoke-FootballCompose exec -T audit-postgres pg_isready -U football_audit -d footballscore_audit 2>$null
     $audit = $LASTEXITCODE -eq 0
-    $null = docker compose exec -T rabbitmq rabbitmq-diagnostics -q ping 2>$null
+    $null = Invoke-FootballCompose exec -T rabbitmq rabbitmq-diagnostics -q ping 2>$null
     $rabbit = $LASTEXITCODE -eq 0
-    $null = docker compose exec -T redis redis-cli ping 2>$null
+    $null = Invoke-FootballCompose exec -T redis redis-cli ping 2>$null
     $redis = $LASTEXITCODE -eq 0
     $issuer = $false
     try {

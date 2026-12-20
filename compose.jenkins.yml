@@ -10,6 +10,7 @@ services:
     user: "0:0"
     environment:
       FOOTBALLSCORE_PROJECT: ${FOOTBALLSCORE_PROJECT:-footballscore-exam}
+      JENKINS_PROJECT: ${COMPOSE_PROJECT_NAME}
       FOOTBALLSCORE_ENV: /run/footballscore.env
       JENKINS_GIT_URL: ${JENKINS_GIT_URL:-git://git-source/footballscore.git}
       JENKINS_GIT_BRANCH: ${JENKINS_GIT_BRANCH:-exam-containerization}
@@ -19,6 +20,8 @@ services:
       MAVEN_OPTS: "-Xmx384m -XX:ActiveProcessorCount=2"
       # Surefire forks JVMs that do not inherit MAVEN_OPTS.
       JAVA_TOOL_OPTIONS: "-Xmx320m -XX:ActiveProcessorCount=2"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${JENKINS_PORT:-28089}:8080"
     volumes:

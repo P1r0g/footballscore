@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/messaging-functions.ps1"
 
-$container = (docker compose ps -q rabbitmq | Select-Object -First 1)
+$container = (Invoke-FootballCompose ps -q rabbitmq | Select-Object -First 1)
 if ($LASTEXITCODE -ne 0 -or -not $container) { throw 'Не найден контейнер RabbitMQ текущего Compose-проекта.' }
 $project = docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' $container
 if ($LASTEXITCODE -ne 0 -or $project -ne $ExpectedProjectName) {
@@ -17,7 +17,7 @@ $normal = & "$PSScriptRoot/new-demo-match.ps1" -GatewayUrl $GatewayUrl -Session 
 $first = Wait-FootballDelivery $normal.id
 
 try {
-    docker compose stop rabbitmq | Out-Host
+    Invoke-FootballCompose stop rabbitmq | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Не удалось остановить RabbitMQ.' }
     $offline = & "$PSScriptRoot/new-demo-match.ps1" -GatewayUrl $GatewayUrl -Session $Session
     $pending = Get-FootballEvent $offline.id
@@ -25,7 +25,7 @@ try {
         throw 'Ожидалось ожидающее событие без записи аудита.'
     }
 } finally {
-    docker compose start rabbitmq | Out-Host
+    Invoke-FootballCompose start rabbitmq | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Не удалось восстановить RabbitMQ.' }
 }
 $recovered = Wait-FootballDelivery $offline.id

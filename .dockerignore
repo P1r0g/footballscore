@@ -3,7 +3,14 @@
 .codex
 .aws
 .idea
-**/target
+# CI needs only the executable service JARs from Maven verify.
+**/target/*
+!demo-rest/target/demo-rest-*.jar
+!audit-service/target/audit-service-*.jar
+!gateway-service/target/gateway-service-*.jar
+!grpc-analytics-server/target/grpc-analytics-server-*.jar
+!grpc-enrichment-client/target/grpc-enrichment-client-*.jar
+!notification-service/target/notification-service-*.jar
 .env
 .env.*
 !.env.example

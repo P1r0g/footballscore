@@ -21,9 +21,10 @@ x-observability: &observability
 services:
   demo-rest:
     <<: *java
-    image: ${COMPOSE_PROJECT_NAME}/demo-rest:local
+    image: ${COMPOSE_PROJECT_NAME}/demo-rest:${FOOTBALLSCORE_IMAGE_TAG:-local}
     build:
       context: .
+      target: ${FOOTBALLSCORE_BUILD_TARGET:-runtime-local}
       args:
         MODULE: demo-rest
     ports:
@@ -54,9 +55,10 @@ services:
 
   audit-service:
     <<: *java
-    image: ${COMPOSE_PROJECT_NAME}/audit-service:local
+    image: ${COMPOSE_PROJECT_NAME}/audit-service:${FOOTBALLSCORE_IMAGE_TAG:-local}
     build:
       context: .
+      target: ${FOOTBALLSCORE_BUILD_TARGET:-runtime-local}
       args:
         MODULE: audit-service
     ports:
@@ -83,9 +85,10 @@ services:
 
   gateway-service:
     <<: *java
-    image: ${COMPOSE_PROJECT_NAME}/gateway-service:local
+    image: ${COMPOSE_PROJECT_NAME}/gateway-service:${FOOTBALLSCORE_IMAGE_TAG:-local}
     build:
       context: .
+      target: ${FOOTBALLSCORE_BUILD_TARGET:-runtime-local}
       args:
         MODULE: gateway-service
     ports:
@@ -113,9 +116,10 @@ services:
 
   grpc-analytics-server:
     <<: *java
-    image: ${COMPOSE_PROJECT_NAME}/grpc-analytics-server:local
+    image: ${COMPOSE_PROJECT_NAME}/grpc-analytics-server:${FOOTBALLSCORE_IMAGE_TAG:-local}
     build:
       context: .
+      target: ${FOOTBALLSCORE_BUILD_TARGET:-runtime-local}
       args:
         MODULE: grpc-analytics-server
     ports:
@@ -128,9 +132,10 @@ services:
 
   grpc-enrichment-client:
     <<: *java
-    image: ${COMPOSE_PROJECT_NAME}/grpc-enrichment-client:local
+    image: ${COMPOSE_PROJECT_NAME}/grpc-enrichment-client:${FOOTBALLSCORE_IMAGE_TAG:-local}
     build:
       context: .
+      target: ${FOOTBALLSCORE_BUILD_TARGET:-runtime-local}
       args:
         MODULE: grpc-enrichment-client
     ports:
@@ -151,9 +156,10 @@ services:
 
   notification-service:
     <<: *java
-    image: ${COMPOSE_PROJECT_NAME}/notification-service:local
+    image: ${COMPOSE_PROJECT_NAME}/notification-service:${FOOTBALLSCORE_IMAGE_TAG:-local}
     build:
       context: .
+      target: ${FOOTBALLSCORE_BUILD_TARGET:-runtime-local}
       args:
         MODULE: notification-service
     ports:
