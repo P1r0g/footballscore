@@ -6,7 +6,7 @@
 
     <!--
         Контракт доменных событий — чистая Java-библиотека (.jar).
-        Не зависит от Spring и Jackson — только Java records и sealed interfaces.
+        Использует Java records, sealed interfaces и Jackson-аннотации из API-контракта.
         Используется двумя сторонами: publisher (demo-rest) и consumer (audit-service).
     -->
 
@@ -30,6 +30,6 @@
         </dependency>
     </dependencies>
 
-    <!-- Зависимостей нет: контракт событий — чистые Java records, без фреймворков -->
+    <!-- События не зависят от Spring; аннотации Jackson описывают совместимость JSON. -->
 
 </project>

@@ -5,6 +5,9 @@ import edu.rutmiit.demo.auditservice.storage.AuditStorage;
 import edu.rutmiit.demo.events.MatchEvent;
 import edu.rutmiit.demo.events.EventMetadata;
 import edu.rutmiit.demo.events.TeamEvent;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.util.Objects;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.Message;
@@ -34,9 +37,12 @@ public class AuditEventListener {
     private final AuditStorage auditStorage;
     private final JsonMapper jsonMapper;
 
-    public AuditEventListener(AuditStorage auditStorage, JsonMapper jsonMapper) {
+    private final MeterRegistry meters;
+
+    public AuditEventListener(AuditStorage auditStorage, JsonMapper jsonMapper, MeterRegistry meters) {
         this.auditStorage = auditStorage;
         this.jsonMapper = jsonMapper;
+        this.meters = meters;
     }
 
     /**
@@ -49,25 +55,26 @@ public class AuditEventListener {
      */
     @RabbitListener(queues = "q.audit.events", messageConverter = "")
     public void handleEvent(Message message) {
+        meters.counter("footballscore.audit.attempts").increment();
         try {
             byte[] body = message.getBody();
             JsonNode root = jsonMapper.readTree(body);
 
-            // Извлекаем метаданные из JSON-конверта
-            JsonNode metaNode = root.get("metadata");
-            EventMetadata metadata = jsonMapper.treeToValue(metaNode, EventMetadata.class);
-
-            // Дедупликация — если событие уже обработано, пропускаем
-            if (auditStorage.isDuplicate(metadata.eventId())) {
-                log.warn("Дубликат события пропущен: eventId={}", metadata.eventId());
-                return;
+            if (root == null || !root.isObject() || root.get("metadata") == null
+                    || !root.get("metadata").isObject() || root.get("payload") == null
+                    || !root.get("payload").isObject()) {
+                throw new IllegalArgumentException("Некорректный конверт события");
             }
+            EventMetadata metadata = jsonMapper.treeToValue(root.get("metadata"), EventMetadata.class);
+            UUID.fromString(metadata.eventId());
+            Objects.requireNonNull(metadata.timestamp(), "timestamp");
+            if (metadata.source() == null || metadata.source().isBlank()
+                    || metadata.eventType() == null || metadata.eventType().isBlank()) {
+                throw new IllegalArgumentException("Некорректные метаданные события");
+            }
+            String description = buildDescription(metadata.eventType(), root.get("payload"));
 
-            // Определяем тип события и формируем описание
-            JsonNode payloadNode = root.get("payload");
-            String description = buildDescription(metadata.eventType(), payloadNode);
-
-            AuditEntry entry = auditStorage.save(new AuditEntry(
+            var saved = auditStorage.saveOnce(new AuditEntry(
                     0,
                     metadata.eventId(),
                     metadata.eventType(),
@@ -77,7 +84,14 @@ public class AuditEventListener {
                     description
             ));
 
-            log.info("[AUDIT #{}] {} | {}", entry.sequenceNumber(), metadata.eventType(), description);
+            if (saved.isEmpty()) {
+                meters.counter("footballscore.audit.events", "result", "duplicate").increment();
+                log.info("Duplicate event: eventId={}", metadata.eventId());
+                return;
+            }
+            meters.counter("footballscore.audit.events", "result", "processed").increment();
+            log.info("[AUDIT #{}] {} | eventId={} | {}", saved.get().sequenceNumber(),
+                    metadata.eventType(), metadata.eventId(), description);
 
         } catch (Exception e) {
             log.error("Ошибка обработки события: {}", e.getMessage(), e);
@@ -96,6 +110,12 @@ public class AuditEventListener {
         return switch (eventType) {
             case "match.created" -> {
                 MatchEvent.Created e = jsonMapper.treeToValue(payloadNode, MatchEvent.Created.class);
+                Objects.requireNonNull(e.matchId(), "matchId");
+                Objects.requireNonNull(e.homeTeamId(), "homeTeamId");
+                Objects.requireNonNull(e.awayTeamId(), "awayTeamId");
+                Objects.requireNonNull(e.homeTeamName(), "homeTeamName");
+                Objects.requireNonNull(e.awayTeamName(), "awayTeamName");
+                Objects.requireNonNull(e.status(), "status");
                 yield String.format("Создан матч  %s - %s",
                         e.homeTeamName(), e.awayTeamName());
             }

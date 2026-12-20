@@ -1,3 +1,8 @@
 **/target/
 /runtime-logs/
 /runtime-controls/
+/evidence/
+/.env
+/.env.*
+!/.env.example
+/.exam-*

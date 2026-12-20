@@ -1,0 +1,68 @@
+name: footballscore-jenkins
+
+services:
+  jenkins:
+    build:
+      context: ./infra/jenkins
+    image: ${COMPOSE_PROJECT_NAME}/jenkins:local
+    restart: unless-stopped
+    # The Docker socket has Engine privileges. Use a dedicated, trusted Jenkins.
+    user: "0:0"
+    environment:
+      FOOTBALLSCORE_PROJECT: ${FOOTBALLSCORE_PROJECT:-footballscore-exam}
+      JENKINS_PROJECT: ${COMPOSE_PROJECT_NAME}
+      FOOTBALLSCORE_ENV: /run/footballscore.env
+      JENKINS_GIT_URL: ${JENKINS_GIT_URL:-git://git-source/footballscore.git}
+      JENKINS_GIT_BRANCH: ${JENKINS_GIT_BRANCH:-exam-containerization}
+      JENKINS_GIT_CREDENTIALS_ID: ${JENKINS_GIT_CREDENTIALS_ID:-}
+      TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
+      JAVA_OPTS: "-Xmx384m -XX:ActiveProcessorCount=2"
+      MAVEN_OPTS: "-Xmx384m -XX:ActiveProcessorCount=2"
+      # Surefire forks JVMs that do not inherit MAVEN_OPTS.
+      JAVA_TOOL_OPTIONS: "-Xmx320m -XX:ActiveProcessorCount=2"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${JENKINS_PORT:-28089}:8080"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+      - type: bind
+        source: ${FOOTBALLSCORE_ENV_FILE:-./.env}
+        target: /run/footballscore.env
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      git-source:
+        condition: service_healthy
+
+  git-source:
+    image: ${COMPOSE_PROJECT_NAME}/git-source:local
+    build:
+      context: ./infra/jenkins
+      target: git-source
+    init: true
+    # Run the daemon directly so the container init manages its lifetime.
+    entrypoint: ["/usr/libexec/git-core/git-daemon"]
+    command: ["--reuseaddr", "--export-all", "--strict-paths", "--base-path=/repos", "/repos/footballscore.git"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "git", "ls-remote", "--exit-code", "git://127.0.0.1/footballscore.git", "HEAD"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    environment:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: /repos/footballscore.git
+    volumes:
+      - type: bind
+        source: ${JENKINS_LOCAL_GIT_DIR:-./.git}
+        target: /repos/footballscore.git
+        read_only: true
+        bind:
+          create_host_path: false
+
+volumes:
+  jenkins_home:

@@ -1,77 +1,63 @@
 package edu.rutmiit.demo.auditservice.storage;
 
 import edu.rutmiit.demo.auditservice.model.AuditEntry;
-import org.springframework.stereotype.Component;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedDeque;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.Optional;
+import java.util.UUID;
 
-/**
- * In-memory хранилище аудит-записей.
- *
- * ConcurrentLinkedDeque: потокобезопасная двусторонняя очередь — новые записи
- * добавляются в начало (addFirst), чтобы свежие события были первыми.
- *
- * В промышленных системах вместо in-memory используется Elasticsearch, PostgreSQL
- * или специализированные SIEM-системы (Splunk, Graylog).
- */
-@Component
+@Repository
 public class AuditStorage {
+    private final JdbcTemplate jdbc;
 
-    private final ConcurrentLinkedDeque<AuditEntry> entries = new ConcurrentLinkedDeque<>();
-    private final AtomicLong sequence = new AtomicLong(0);
-
-    // Множество обработанных eventId — для дедупликации (idempotent consumer)
-    private final Set<String> processedEventIds = ConcurrentHashMap.newKeySet();
-
-    /**
-     * Проверяет, было ли событие уже обработано.
-     *
-     * Idempotent consumer — ключевой паттерн в событийных системах.
-     * RabbitMQ гарантирует «at least once» доставку, но НЕ гарантирует
-     * «exactly once». Повторная доставка возможна при:
-     * - перезапуске consumer'а до отправки ACK,
-     * - потере соединения после обработки, но до подтверждения.
-     *
-     * @return true если событие уже было обработано (дубликат)
-     */
-    public boolean isDuplicate(String eventId) {
-        return !processedEventIds.add(eventId);
+    public AuditStorage(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
     }
 
-    /**
-     * Сохраняет аудит-запись. Присваивает порядковый номер, добавляет в начало списка.
-     */
-    public AuditEntry save(AuditEntry entry) {
-        AuditEntry numbered = new AuditEntry(
-                sequence.incrementAndGet(),
-                entry.eventId(),
-                entry.eventType(),
-                entry.source(),
-                entry.eventTimestamp(),
-                entry.receivedAt(),
-                entry.description()
-        );
-        entries.addFirst(numbered);
-        return numbered;
+    @Transactional
+    public Optional<AuditEntry> saveOnce(AuditEntry entry) {
+        UUID eventId = UUID.fromString(entry.eventId());
+        int claimed = jdbc.update("""
+                INSERT INTO processed_messages(event_id)
+                VALUES (?) ON CONFLICT (event_id) DO NOTHING
+                """, eventId);
+        if (claimed == 0) {
+            return Optional.empty();
+        }
+
+        Long sequence = jdbc.queryForObject("""
+                INSERT INTO audit_entries
+                    (event_id, event_type, source, event_timestamp, received_at, description)
+                VALUES (?, ?, ?, ?, ?, ?) RETURNING sequence_number
+                """, Long.class, eventId, entry.eventType(), entry.source(),
+                entry.eventTimestamp().atOffset(ZoneOffset.UTC),
+                entry.receivedAt().atOffset(ZoneOffset.UTC), entry.description());
+        return Optional.of(new AuditEntry(sequence, entry.eventId(), entry.eventType(), entry.source(),
+                entry.eventTimestamp(), entry.receivedAt(), entry.description()));
     }
 
-    /**
-     * Возвращает последние N записей (новые — первые).
-     */
     public List<AuditEntry> findLatest(int limit) {
-        return entries.stream()
-                .limit(limit)
-                .toList();
+        if (limit < 0) {
+            throw new IllegalArgumentException("limit must be non-negative");
+        }
+        return jdbc.query("""
+                SELECT * FROM audit_entries ORDER BY sequence_number DESC LIMIT ?
+                """, (rs, n) -> new AuditEntry(
+                rs.getLong("sequence_number"),
+                rs.getString("event_id"),
+                rs.getString("event_type"),
+                rs.getString("source"),
+                rs.getObject("event_timestamp", OffsetDateTime.class).toInstant(),
+                rs.getObject("received_at", OffsetDateTime.class).toInstant(),
+                rs.getString("description")), limit);
     }
 
-    /**
-     * Общее количество записей в журнале.
-     */
     public int count() {
-        return entries.size();
+        return jdbc.queryForObject("SELECT count(*) FROM audit_entries", Integer.class);
     }
 }

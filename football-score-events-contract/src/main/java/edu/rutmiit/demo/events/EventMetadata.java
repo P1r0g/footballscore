@@ -1,5 +1,7 @@
 package edu.rutmiit.demo.events;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
 import java.time.Instant;
 import java.util.UUID;
 
@@ -13,6 +15,7 @@ import java.util.UUID;
  * - знать кто его отправил (source),
  * - определить тип события (eventType) без десериализации payload.
  */
+@JsonIgnoreProperties(ignoreUnknown = true)
 public record EventMetadata(
 
         // Уникальный идентификатор события (UUID v4).

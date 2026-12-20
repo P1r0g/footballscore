@@ -1,0 +1,87 @@
+asyncapi: 3.0.0
+info:
+  title: FootballScore — события матчей
+  version: 1.0.0
+  description: Событие match.created сохраняется в Outbox вместе с матчем.
+defaultContentType: application/json
+servers:
+  localRabbit:
+    host: localhost:5672
+    protocol: amqp
+channels:
+  matchCreated:
+    address: match.created
+    servers:
+      - $ref: '#/servers/localRabbit'
+    bindings:
+      amqp:
+        is: routingKey
+        exchange:
+          name: football.events
+          type: topic
+          durable: true
+          autoDelete: false
+          vhost: /
+        bindingVersion: 0.3.0
+    messages:
+      created:
+        $ref: '#/components/messages/MatchCreated'
+operations:
+  publishMatchCreated:
+    action: send
+    channel:
+      $ref: '#/channels/matchCreated'
+    messages:
+      - $ref: '#/channels/matchCreated/messages/created'
+components:
+  messages:
+    MatchCreated:
+      name: match.created
+      contentType: application/json
+      correlationId:
+        location: $message.payload#/metadata/eventId
+      payload:
+        $ref: '#/components/schemas/MatchCreatedEnvelope'
+  schemas:
+    MatchCreatedEnvelope:
+      type: object
+      additionalProperties: true
+      required: [metadata, payload]
+      properties:
+        metadata:
+          type: object
+          additionalProperties: true
+          required: [eventId, timestamp, source, eventType]
+          properties:
+            eventId:
+              type: string
+              format: uuid
+            timestamp:
+              type: string
+              format: date-time
+            source:
+              type: string
+            eventType:
+              type: string
+              const: match.created
+        payload:
+          type: object
+          additionalProperties: true
+          required: [matchId, homeTeamId, homeTeamName, awayTeamId, awayTeamName, status]
+          properties:
+            matchId:
+              type: integer
+              format: int64
+            homeTeamId:
+              type: integer
+              format: int64
+            homeTeamName:
+              type: string
+            awayTeamId:
+              type: integer
+              format: int64
+            awayTeamName:
+              type: string
+            status:
+              type: string
+              enum: [SCHEDULED, LIVE, HALFTIME, FINISHED, CANCELLED]

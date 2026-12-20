@@ -108,7 +108,7 @@ public class MatchService {
                 matchRepository.save(entity)
         );
 
-        afterCommit(() -> eventPublisher.publishCreated(response));
+        eventPublisher.publishCreated(response);
 
         return response;
     }
